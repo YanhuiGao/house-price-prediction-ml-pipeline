@@ -1,0 +1,10 @@
+# VS Code workspace configuration
+*.code-workspace
+
+# Python bytecode and notebook checkpoints
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Docker and virtual environment files
+house-price-prediction.tar
