@@ -1,453 +1,216 @@
-import streamlit as st
-import pandas as pd
-import joblib
+"""Editable historical examples and a single frozen inference path."""
+
 from pathlib import Path
-from typing import Any
+import sys
+import streamlit as st
 
-# ============================================================
-# 1. File Paths
-# ============================================================
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from app import inference as engine
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from app.ui import hero, chart, metrics, BLUE, ORANGE, px, note
+from app.explain import breakdown
 
-MODEL_PATH = BASE_DIR / "models" / "random_forest.pkl"
-FEATURE_PATH = BASE_DIR / "models" / "feature_columns.pkl"
-DATA_PATH = BASE_DIR / "data" / "processed" / "final_cleaned.csv"
+hero(
+    3,
+    "Price prediction",
+    "Edit a historical example to see how each input contributes to the estimate.",
+)
+st.caption("Historical sale prices in USD · Random Forest · 22 inputs · 200 trees")
 
-
-# ============================================================
-# 2. Load Model and Data
-# ============================================================
 
 @st.cache_resource
-def load_model() -> tuple[Any, list[str]]:
-    model = joblib.load(MODEL_PATH)
-    feature_columns = joblib.load(FEATURE_PATH)
-    return model, feature_columns
-
-
-@st.cache_data
-def load_data() -> pd.DataFrame:
-    df = pd.read_csv(DATA_PATH)
-    return df.drop(columns=["Unnamed: 0"], errors="ignore")
+def resources(digest):
+    model = engine.load_model()
+    return model, engine.examples(model)
 
 
 try:
-    loaded_model, feature_columns = load_model()
-    df = load_data()
-
-except FileNotFoundError as e:
-    st.error(f"Required file not found: {e}")
+    model, presets = resources(engine.DIGEST)
+except (OSError, ValueError, KeyError, ImportError):
+    st.error(
+        "Cannot load the model or examples. Restore the original model and examples.csv, then restart the app."
+    )
     st.stop()
 
-
-# ============================================================
-# 3. Helper Functions
-# ============================================================
-
-def numeric_input(
-    feature: str,
-    label: str,
-    integer: bool = True,
-) -> int | float:
-    """
-    Create a numeric input using the dataset's observed range
-    and median as its initial value.
-    """
-    values = pd.to_numeric(df[feature], errors="coerce").dropna()
-
-    if values.empty:
-        st.error(f"No valid values available for {feature}.")
-        st.stop()
-
-    if integer:
-        min_value = int(values.min())
-        max_value = int(values.max())
-        default_value = int(round(values.median()))
-
-        return st.number_input(
-            label,
-            min_value=min_value,
-            max_value=max_value,
-            value=max(min_value, min(default_value, max_value)),
-            step=1
-        )
-
-    min_value = float(values.min())
-    max_value = float(values.max())
-    default_value = float(values.median())
-
-    return st.number_input(
-        label,
-        min_value=min_value,
-        max_value=max_value,
-        value=default_value
-    )
+options = engine.choices(model)
+state = st.session_state
 
 
-def categorical_input(group: str, label: str) -> str:
-    """
-    Build dropdown options using the one-hot encoded
-    columns saved during model training.
-    """
-    prefix = group + "_"
-
-    columns = [
-        col for col in feature_columns
-        if col.startswith(prefix)
-    ]
-
-    if not columns:
-        st.error(f"No encoded columns found for {group}.")
-        st.stop()
-
-    options = [
-        col.removeprefix(prefix)
-        for col in columns
-    ]
-
-    return st.selectbox(
-        label,
-        options=options
-    )
+def reset_example():
+    state.pop("last_prediction", None)
+    state["form_version"] = state.get("form_version", 0) + 1
 
 
-# ============================================================
-# 4. Page Header
-# ============================================================
-
-st.title("🏡 House Price Prediction")
-
-st.write(
-    "Enter property details to estimate the house price."
+names = list(presets)
+previous = state.get("active_example", names[1])
+name = st.selectbox(
+    "Start with an editable property",
+    names,
+    index=names.index(previous),
+    key="example_picker",
+    on_change=reset_example,
 )
+state["active_example"] = name
+saved = state.get("last_prediction")
+row = saved[0] if saved else presets[name]
+version = state.get("form_version", 0)
+st.caption(
+    "Use whole numbers without commas. Only successful submissions carry over between pages. "
+    "Changing or resetting the example clears the estimate."
+)
+labels = {
+    "property_tax": "Monthly Property Tax (USD)",
+    "insurance": "Monthly Insurance (USD)",
+    "sqft": "Living area (sq ft)",
+    "lot_size": "Lot size (sq ft)",
+    "beds": "Bedrooms",
+    "baths": "Bathrooms",
+    "married": "Married (%)",
+    "college_grad": "College graduates (%)",
+    "num_schools": "Number of schools",
+}
+inputs = {}
 
-st.divider()
+
+def fields(names):
+    columns = st.columns(3)
+    for i, key in enumerate(names.split()):
+        label = labels.get(key, key.replace("_", " ").capitalize())
+        widget = dict(label=label, key=f"house_{version}_{key}")
+        with columns[i % 3]:
+            if key in options or key == "basement":
+                values = [0, 1] if key == "basement" else list(options[key])
+                inputs[key] = st.selectbox(
+                    **widget,
+                    options=values,
+                    index=values.index(row[key]),
+                    format_func=lambda v: {
+                        0: "No",
+                        1: "Yes",
+                        "Missing": "Unknown / Not recorded",
+                    }.get(v, v),
+                )
+            else:
+                low, high = engine.LIMITS[key]
+                inputs[key] = st.text_input(
+                    **widget,
+                    value=str(int(row[key])),
+                    help=f"Whole number from {low} to {high}.",
+                )
 
 
-# ============================================================
-# 5. Prediction Form
-# ============================================================
+def parse_numbers(values):
+    record = values.copy()
+    for key, (low, high) in engine.LIMITS.items():
+        if key == "basement":  # A Yes/No selector already returns 0 or 1.
+            continue
+        raw = record[key].strip()
+        if not (
+            raw.isascii()
+            and raw.isdecimal()
+            and len(raw) <= 12
+            and low <= int(raw) <= high
+        ):
+            label = labels.get(key, key.replace("_", " ").capitalize())
+            raise ValueError(f"{label} requires a whole number from {low} to {high}.")
+        record[key] = int(raw)
+    return record
 
-with st.form("house_prediction_form"):
 
-    user_input = {}
-
-    # ========================================================
-    # SECTION 1 — PROPERTY INFORMATION
-    # ========================================================
-
-    st.subheader("📋 1. Property Information")
-
-    col1, col2 = st.columns(2, gap="large")
-
-    with col1:
-
-        user_input["property_tax"] = numeric_input(
-            "property_tax",
-            "Property Tax"
-        )
-
-        user_input["beds"] = numeric_input(
-            "beds",
-            "Bedrooms",
-            integer=True
-        )
-
-        user_input["sqft"] = numeric_input(
-            "sqft",
-            "Square Footage",
-            integer=True
-        )
-
-        user_input["basement"] = numeric_input(
-            "basement",
-            "Basement"
-        )
-
-    with col2:
-
-        user_input["insurance"] = numeric_input(
-            "insurance",
-            "Insurance"
-        )
-
-        user_input["baths"] = numeric_input(
-            "baths",
-            "Bathrooms"
-        )
-
-        user_input["lot_size"] = numeric_input(
-            "lot_size",
-            "Lot Size"
-        )
-
-        age_values = pd.to_numeric(
-            df["property_age"], errors="coerce"
-        ).dropna()
-
-        user_input["property_age"] = st.slider(
-            "Property Age",
-            min_value=int(age_values.min()),
-            max_value=int(age_values.max()),
-            value=int(age_values.median())
-        )
-
-    st.divider()
-
-    # ========================================================
-    # SECTION 2 — PROPERTY CHARACTERISTICS
-    # ========================================================
-
-    st.subheader("🏠 2. Property Characteristics")
-
-    col1, col2 = st.columns(2, gap="large")
-
-    with col1:
-
-        exterior_walls = categorical_input(
-            "exterior_walls",
-            "Exterior Walls"
-        )
-
-        property_type = categorical_input(
-            "property_type",
-            "Property Type"
-        )
-
-    with col2:
-
-        roof = categorical_input(
-            "roof",
-            "Roof Type"
-        )
-
-    st.divider()
-
-    # ========================================================
-    # SECTION 3 — NEIGHBORHOOD AMENITIES
-    # ========================================================
-
-    st.subheader("📍 3. Neighborhood Amenities")
-
-    col1, col2 = st.columns(2, gap="large")
-
-    with col1:
-
-        user_input["restaurants"] = numeric_input(
-            "restaurants",
-            "Restaurants"
-        )
-
-        user_input["nightlife"] = numeric_input(
-            "nightlife",
-            "Nightlife"
-        )
-
-        user_input["shopping"] = numeric_input(
-            "shopping",
-            "Shopping"
-        )
-
-        user_input["sports"] = numeric_input(
-            "sports",
-            "Sports"
-        )
-
-    with col2:
-
-        user_input["groceries"] = numeric_input(
-            "groceries",
-            "Groceries"
-        )
-
-        user_input["cafes"] = numeric_input(
-            "cafes",
-            "Cafes"
-        )
-
-        user_input["entertainment"] = numeric_input(
-            "entertainment",
-            "Entertainment"
-        )
-
-        user_input["num_schools"] = numeric_input(
-            "num_schools",
-            "Number of Schools",
-            integer=True
-        )
-
-    st.divider()
-
-    # ========================================================
-    # SECTION 4 — NEIGHBORHOOD DEMOGRAPHICS
-    # ========================================================
-
-    st.subheader("👥 4. Neighborhood Demographics")
-
-    col1, col2 = st.columns(2, gap="large")
-
-    with col1:
-
-        user_input["median_age"] = numeric_input(
-            "median_age",
-            "Median Age"
-        )
-
-        user_input["married"] = numeric_input(
-            "married",
-            "Married"
-        )
-
-    with col2:
-
-        user_input["college_grad"] = numeric_input(
-            "college_grad",
-            "College Graduates"
-        )
-
-    st.divider()
-
-    # ========================================================
-    # SECTION 5 — SALE YEAR
-    # ========================================================
-
-    st.subheader("📅 Sale Year")
-
-    year_sold = st.number_input(
-        "Sale Year",
-        min_value=1900,
-        max_value=2100,
-        value=2026,
-        step=1
+with st.form("property"):
+    st.subheader("Property characteristics")
+    fields(
+        "property_type beds baths sqft lot_size year_built basement exterior_walls roof"
     )
-
-    st.divider()
-
-    # ========================================================
-    # PREDICTION BUTTON
-    # ========================================================
-
-    submitted = st.form_submit_button(
-        "🏠 Predict House Price",
-        type="primary",
-        width="stretch",
-    )
-
-
-# ============================================================
-# 6. Prepare Features and Predict
-# ============================================================
-
-if submitted:
-
-    # Start with the values entered in the form
-    input_data = user_input.copy()
-
-    # --------------------------------------------------------
-    # Feature Engineering
-    # --------------------------------------------------------
-
-    # Popular: 2 bedrooms and 2 bathrooms
-    input_data["popular"] = int(
-        input_data["beds"] == 2
-        and input_data["baths"] == 2
-    )
-
-    # Recession: sold between 2010 and 2013
-    input_data["recession"] = int(
-        2010 <= year_sold <= 2013
-    )
-
-    # --------------------------------------------------------
-    # One-Hot Encoding
-    # --------------------------------------------------------
-
-    categorical_selections = {
-        "exterior_walls": exterior_walls,
-        "roof": roof,
-        "property_type": property_type
-    }
-
-    for group, selected_value in categorical_selections.items():
-
-        prefix = group + "_"
-
-        group_columns = [
-            col for col in feature_columns
-            if col.startswith(prefix)
-        ]
-
-        # Initialize every category to zero
-        for col in group_columns:
-            input_data[col] = 0
-
-        # Activate the selected category
-        selected_column = prefix + selected_value
-
-        if selected_column not in group_columns:
-            st.error(
-                f"Invalid category: {selected_value}"
-            )
-            st.stop()
-
-        input_data[selected_column] = 1
-
-    # --------------------------------------------------------
-    # Build Input DataFrame
-    # --------------------------------------------------------
-
-    input_df = pd.DataFrame([input_data])
-
-    missing_features = [
-        feature
-        for feature in feature_columns
-        if feature not in input_df.columns
-    ]
-
-    if missing_features:
-        st.error(
-            f"Missing model features: {missing_features}"
-        )
-        st.stop()
-
-    # Match the exact feature order used during training
-    input_df = input_df[feature_columns]
-
-    # --------------------------------------------------------
-    # Generate Prediction
-    # --------------------------------------------------------
-
-    try:
-        predicted_price = float(loaded_model.predict(input_df)[0])
-    except (KeyError, TypeError, ValueError) as error:
-        st.error(f"Prediction failed: {error}")
-        st.stop()
-
-    # ========================================================
-    # 7. Display Prediction Result
-    # ========================================================
-
-    st.divider()
-
-    st.subheader("🎯 Prediction Result")
-
-    st.success("House price prediction completed successfully!")
-
-    st.metric(
-        label="Estimated House Price",
-        value=f"${predicted_price:,.2f}"
-    )
-
+    fields("property_tax insurance")
     st.caption(
-        "Estimated using the Random Forest Regressor "
-        "trained in Part 2. This is a model estimate, "
-        "not a professional property appraisal."
+        "For an annual bill, divide by 12 and round to the nearest dollar. Use a tax bill and insurance quote available at listing."
     )
+    with st.expander("Nearby amenities"):
+        fields(
+            "restaurants groceries nightlife cafes shopping entertainment sports num_schools"
+        )
+    with st.expander("Neighborhood demographics"):
+        fields("median_age married college_grad")
+    submit = st.form_submit_button("Estimate sale price", type="primary")
+    st.form_submit_button("Reset to Example", on_click=reset_example)
 
-    with st.expander("View Model Input Features"):
+if submit:
+    try:
+        record = parse_numbers(inputs)
+        price = engine.predict_price(model, record)
+        base, effects = breakdown(model, record, price)
+    except (ValueError, ArithmeticError) as error:
+        st.error(f"No new estimate. {error}")
+        st.stop()
+    saved = (record, price, base, effects)
+    state["last_prediction"] = saved
 
+if saved:
+    inputs, price, base, effects = saved
+    st.caption(
+        f"Last successful submission · {inputs['property_type']} · "
+        f"{inputs['beds']} beds · {inputs['baths']} baths · {inputs['sqft']:,} sq ft"
+    )
+    metrics(
+        [
+            ("Last estimate · USD", f"${price:,.0f}"),
+            ("Mean tree root", f"${base:,.0f}"),
+            ("Net contribution", f"{price - base:+,.0f} USD"),
+        ]
+    )
+    st.subheader("Prediction explanation")
+    st.caption(
+        "Largest contributions along the decision paths, averaged across all trees. Blue raises the estimate, orange lowers it."
+    )
+    top = effects.head(8).sort_values()
+    labels = [
+        {
+            "property_tax": "Monthly tax",
+            "insurance": "Monthly insurance",
+            "sqft": "Living area",
+            "college_grad": "College graduates",
+        }.get(k, k.replace("_", " ").title())
+        for k in top.index
+    ]
+    fig = px.bar(
+        x=top.values,
+        y=labels,
+        orientation="h",
+        labels={"x": "Contribution (USD)", "y": ""},
+    )
+    fig.update_traces(
+        marker_color=[BLUE if v >= 0 else ORANGE for v in top],
+        text=[f"{x:+,.0f}" for x in top],
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate="%{y} %{x:+,.2f} USD<extra></extra>",
+    )
+    fig.update_xaxes(
+        range=[
+            min(0, top.min()) - abs(top).max() * 0.28,
+            max(0, top.max()) + abs(top).max() * 0.28,
+        ]
+    )
+    chart(fig, 350)
+    st.write(
+        f"The other 14 inputs contribute {effects.iloc[8:].sum():+,.2f} USD together. The estimate uses all 22 inputs."
+    )
+    with st.expander("See all 22 contributions and the calculation"):
+        st.write(
+            "Start at each tree’s average training price. Follow this home to a leaf and assign each change in value to the input that split the node. Average these changes across 200 trees. The mean root value plus all 22 contributions equals the prediction before rounding. Split order and correlated features can affect the attribution."
+        )
         st.dataframe(
-            input_df,
+            {
+                "Input": effects.index.tolist(),
+                "Value": [str(inputs[k]) for k in effects.index],
+                "Contribution (USD)": effects.round(2).tolist(),
+            },
+            hide_index=True,
             width="stretch",
         )
+    note(
+        "These are model associations, not causal effects. Low-priced homes were often overestimated and expensive homes underestimated. This is a historical estimate, not a current appraisal. Submit again after edits."
+    )

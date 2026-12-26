@@ -1,178 +1,103 @@
-import streamlit as st
-import pandas as pd
+from app.ui import *
 
-from pathlib import Path
-
-# --------------------------------------------------
-# Page Configuration
-# --------------------------------------------------
-
-st.set_page_config(
-    page_title="Data Overview",
-    page_icon="📊",
-    layout="wide"
+hero(
+    1,
+    "Data overview",
+    "Follow each sale from the original records to the final evaluation.",
 )
-
-# --------------------------------------------------
-# Load Dataset
-# --------------------------------------------------
-
-DATA_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "data"
-    / "raw"
-    / "real_estate.csv"
+d = read("development")
+p = read("profile")
+metrics(
+    [
+        ("Original sales", "1,883"),
+        ("Cleaned sales", "1,863"),
+        ("Development", "1,304"),
+        ("Final holdout", "280"),
+    ]
 )
-
-@st.cache_data
-def load_data() -> pd.DataFrame:
-    return pd.read_csv(DATA_PATH)
-
-
-try:
-    df = load_data()
-
-except FileNotFoundError:
-    st.error(
-        f"Dataset not found: {DATA_PATH}"
+a, b = st.columns(2)
+with a:
+    st.subheader("How the data was split")
+    bars(
+        [
+            (k, f"{n:,}  ·  {n / 1863:.0%}", n / 1863)
+            for k, n in [
+                ("Development", 1304),
+                ("Reserved validation", 279),
+                ("Final holdout", 280),
+            ]
+        ]
     )
-    st.stop()
-
-
-# Remove automatically generated index column
-df = df.drop(
-    columns=["Unnamed: 0"],
-    errors="ignore"
-)
-
-# --------------------------------------------------
-# Page Title
-# --------------------------------------------------
-
-st.title("📊 Data Overview")
-
-st.write(
-    "Explore the dataset used to train "
-    "the house price prediction models."
-)
-
-st.divider()
-
-# --------------------------------------------------
-# Dataset Summary
-# --------------------------------------------------
-
-st.subheader("Dataset Summary")
-
-col1, col2, col3, col4 = st.columns(4)
-
-with col1:
-    st.metric(
-        label="Total Houses",
-        value=f"{df.shape[0]:,}"
+with b:
+    st.subheader("Missing values before cleaning")
+    bars(
+        [
+            (
+                r.field.replace("_", " ").title(),
+                f"{r.missing}  ·  {r.missing / 1883:.1%}",
+                r.missing / 1883,
+            )
+            for r in p.sort_values("missing", ascending=False).itertuples()
+            if r.missing
+        ]
     )
-
-with col2:
-    st.metric(
-        label="Total Features",
-        value=df.shape[1] - 1
+note(
+    "Cleaning removed 20 records. Only the development rows are available for interactive exploration. The model and two constant baselines were evaluated on 280 sales."
+)
+st.subheader("Explore the records")
+preview, stats, quality, features = st.tabs(
+    ["Data preview", "Summary statistics", "Missing values", "Feature information"]
+)
+with preview:
+    n = st.slider("Development rows to display", 5, 100, 10, 5)
+    st.dataframe(
+        d[
+            [
+                "price",
+                "year_sold",
+                "property_type",
+                "beds",
+                "baths",
+                "sqft",
+                "year_built",
+            ]
+            + [
+                k
+                for k in d
+                if k
+                not in [
+                    "price",
+                    "year_sold",
+                    "property_type",
+                    "beds",
+                    "baths",
+                    "sqft",
+                    "year_built",
+                ]
+            ]
+        ].head(n),
+        hide_index=True,
+        width="stretch",
+        height=265,
     )
-
-with col3:
-    st.metric(
-        label="Average House Price",
-        value=f"${df['price'].mean():,.0f}"
+with stats:
+    st.caption("Development data only")
+    st.dataframe(d.describe().T.round(2), width="stretch")
+with quality:
+    st.caption(
+        "Original 1,883 sales. Missing basement values were coded as 0. Roof and exterior wall gaps became a separate Missing category."
     )
-
-with col4:
-    st.metric(
-        label="Median House Price",
-        value=f"${df['price'].median():,.0f}"
+    st.dataframe(
+        p[["field", "missing"]].sort_values("missing", ascending=False), hide_index=True
     )
-
-st.divider()
-
-# --------------------------------------------------
-# Dataset Preview
-# --------------------------------------------------
-
-st.subheader("Dataset Preview")
-
-num_rows = st.slider(
-    "Number of rows to display",
-    min_value=5,
-    max_value=min(100, len(df)),
-    value=min(10, len(df))
-)
-
-st.dataframe(
-    df.head(num_rows),
-    width="content",
-)
-
-st.divider()
-
-# --------------------------------------------------
-# Summary Statistics
-# --------------------------------------------------
-
-st.subheader("Summary Statistics")
-
-st.write(
-    "Descriptive statistics for numerical features."
-)
-
-summary_stats = df.describe()
-
-st.dataframe(
-    summary_stats,
-    width="content",
-)
-
-st.divider()
-
-# --------------------------------------------------
-# Missing Values
-# --------------------------------------------------
-
-st.subheader("Missing Values")
-
-missing_values = (
-    df.isna()
-    .sum()
-    .reset_index()
-)
-
-missing_values.columns = [
-    "Feature",
-    "Missing Values"
-]
-
-st.dataframe(
-    missing_values,
-    width="content",
-)
-
-st.divider()
-
-# --------------------------------------------------
-# Dataset Information
-# --------------------------------------------------
-
-st.subheader("Feature Information")
-
-feature_info = pd.DataFrame({
-    "Feature": df.columns,
-    "Data Type": df.dtypes.astype(str).values,
-    "Non-Null Count": df.notna().sum().values
-})
-
-st.dataframe(
-    feature_info,
-    width="content",
-)
-
-st.caption(
-    "Dataset: real_estate.csv | "
-    "House Price Prediction Project"
-)
+with features:
+    p["Model role"] = p.field.map(
+        lambda k: (
+            "Target" if k == "price" else "Excluded" if k == "year_sold" else "Input"
+        )
+    )
+    st.dataframe(p, hide_index=True, width="stretch")
+with st.expander("How do 22 inputs become 34 columns?"):
+    st.write(
+        "We assume the monthly tax and insurance quote are known at listing. The forest uses 19 numeric inputs and 15 indicators for three categorical fields. Sale year orders the time windows only."
+    )

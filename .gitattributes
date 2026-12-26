@@ -1,0 +1,4 @@
+*.joblib binary
+*.csv text eol=lf
+*.ipynb text eol=lf
+*.py text eol=lf

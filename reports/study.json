@@ -1,0 +1,183 @@
+{
+  "raw_sha256": "49bcac4f90bd1eeb815c42a183ee9bf3673b12466f8f15c83b09a88ed0e35565",
+  "raw": 1883,
+  "duplicates": 0,
+  "lot_exclusions": 1,
+  "date_exclusions": 19,
+  "cleaned": 1863,
+  "development": 1304,
+  "validation": 279,
+  "test": 280,
+  "inputs": [
+    "property_tax",
+    "insurance",
+    "beds",
+    "baths",
+    "sqft",
+    "lot_size",
+    "basement",
+    "restaurants",
+    "groceries",
+    "nightlife",
+    "cafes",
+    "shopping",
+    "entertainment",
+    "sports",
+    "median_age",
+    "married",
+    "college_grad",
+    "num_schools",
+    "exterior_walls",
+    "roof",
+    "property_type",
+    "year_built"
+  ],
+  "winner": "Random Forest",
+  "settings": {
+    "n_estimators": 200,
+    "max_depth": 20,
+    "min_samples_leaf": 20,
+    "min_samples_split": 2,
+    "max_features": 1.0
+  },
+  "recipes": {
+    "Linear Regression": [
+      {}
+    ],
+    "Decision Tree": [
+      {
+        "max_depth": 4,
+        "min_samples_split": 30,
+        "min_samples_leaf": 1
+      },
+      {
+        "max_depth": 6,
+        "min_samples_split": 10,
+        "min_samples_leaf": 4
+      },
+      {
+        "max_depth": 8,
+        "min_samples_split": 20,
+        "min_samples_leaf": 10
+      },
+      {
+        "max_depth": 5,
+        "min_samples_split": 20,
+        "min_samples_leaf": 10
+      }
+    ],
+    "Random Forest": [
+      {
+        "n_estimators": 200,
+        "max_depth": 20,
+        "min_samples_leaf": 20,
+        "min_samples_split": 2,
+        "max_features": 1.0
+      },
+      {
+        "n_estimators": 200,
+        "max_depth": 16,
+        "min_samples_leaf": 3,
+        "min_samples_split": 8,
+        "max_features": 1.0
+      },
+      {
+        "n_estimators": 200,
+        "max_depth": 16,
+        "min_samples_leaf": 8,
+        "min_samples_split": 8,
+        "max_features": 1.0
+      },
+      {
+        "n_estimators": 200,
+        "max_depth": 16,
+        "min_samples_leaf": 3,
+        "min_samples_split": 8,
+        "max_features": 0.75
+      }
+    ],
+    "Neural Network": [
+      {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "alpha": 5.0,
+        "learning_rate_init": 0.003,
+        "n_iter_no_change": 80
+      },
+      {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "alpha": 5.0,
+        "learning_rate_init": 0.005,
+        "n_iter_no_change": 40
+      },
+      {
+        "hidden_layer_sizes": [
+          32,
+          16
+        ],
+        "alpha": 10.0,
+        "learning_rate_init": 0.005,
+        "n_iter_no_change": 40
+      },
+      {
+        "hidden_layer_sizes": [
+          16
+        ],
+        "alpha": 1.0,
+        "learning_rate_init": 0.005,
+        "n_iter_no_change": 40
+      }
+    ],
+    "Mean Dummy": [
+      {
+        "strategy": "mean"
+      }
+    ],
+    "Median Dummy": [
+      {
+        "strategy": "median"
+      }
+    ]
+  },
+  "encoded": [
+    "numeric__property_tax",
+    "numeric__insurance",
+    "numeric__beds",
+    "numeric__baths",
+    "numeric__sqft",
+    "numeric__lot_size",
+    "numeric__basement",
+    "numeric__restaurants",
+    "numeric__groceries",
+    "numeric__nightlife",
+    "numeric__cafes",
+    "numeric__shopping",
+    "numeric__entertainment",
+    "numeric__sports",
+    "numeric__median_age",
+    "numeric__married",
+    "numeric__college_grad",
+    "numeric__num_schools",
+    "category__exterior_walls_Brick",
+    "category__exterior_walls_Brick veneer",
+    "category__exterior_walls_Combination",
+    "category__exterior_walls_Metal",
+    "category__exterior_walls_Missing",
+    "category__exterior_walls_Other",
+    "category__exterior_walls_Siding (Alum/Vinyl)",
+    "category__exterior_walls_Wood",
+    "category__roof_Asphalt",
+    "category__roof_Composition Shingle",
+    "category__roof_Missing",
+    "category__roof_Other",
+    "category__roof_Shake Shingle",
+    "category__property_type_Apartment / Condo / Townhouse",
+    "category__property_type_Single-Family",
+    "year__year_built"
+  ]
+}

@@ -8,3 +8,12 @@ __pycache__/
 
 # Docker and virtual environment files
 house-price-prediction.tar
+/outputs/
+/data/processed/
+/.venv/
+/venv/
+.env
+.streamlit/secrets.toml
+.pytest_cache/
+.DS_Store
+Thumbs.db

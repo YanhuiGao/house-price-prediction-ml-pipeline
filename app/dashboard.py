@@ -1,100 +1,36 @@
+from pathlib import Path
+import sys
 import streamlit as st
 
-# --------------------------------------------------
-# Page Configuration
-# --------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.ui import style
 
 st.set_page_config(
-    page_title="House Price Prediction",
-    page_icon="🏠",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    page_title="House Price Prediction", layout="wide", initial_sidebar_state="expanded"
 )
-
-# --------------------------------------------------
-# Sidebar Header
-# --------------------------------------------------
-
-with st.sidebar:
-    st.title("🏠 House Price Prediction")
-    st.caption("Machine Learning Dashboard")
-    st.divider()
-
-# --------------------------------------------------
-# Navigation
-# --------------------------------------------------
-
+style()
+titles = ["Data Overview", "Data Exploration", "Price Prediction", "Model Performance"]
+icons = ["dataset", "query_stats", "home_work", "analytics"]
 pages = [
     st.Page(
-        "../pages/1_Data_Overview.py",
-        title="Data Overview",
-        icon="📊"
-    ),
-
-    st.Page(
-        "../pages/2_Data_Exploration.py",
-        title="Data Exploration",
-        icon="📈"
-    ),
-    st.Page(
-        "../pages/3_Price_Prediction.py",
-        title="Price Prediction",
-        icon="🏠"
-    ),
-    st.Page(
-        "../pages/4_Model_Performance.py",
-        title="Model Performance",
-        icon="🎯"
+        f"../pages/{i}_{title.replace(' ', '_')}.py",
+        title=title,
+        icon=f":material/{icon}:",
+        url_path=title.split()[-1].lower(),
     )
+    for i, (title, icon) in enumerate(zip(titles, icons), 1)
 ]
-
-pg = st.navigation(
-    pages,
-    position="hidden"
-)
-
-# --------------------------------------------------
-# Custom Sidebar
-# --------------------------------------------------
-
+page = st.navigation(pages, position="hidden")
 with st.sidebar:
-
-    # Navigation
-    st.subheader("Navigation")
-
-    st.page_link(
-        "../pages/1_Data_Overview.py",
-        label="Data Overview",
-        icon="📊"
+    st.html(
+        '<div class="brand">◩ &nbsp; HOUSING LAB</div><h2>House Price<br>Prediction</h2>'
     )
-
-    st.page_link(
-        "../pages/2_Data_Exploration.py",
-        label="Data Exploration",
-        icon="📈"
-    )
-    st.page_link(
-        "../pages/3_Price_Prediction.py",
-        label="Price Prediction",
-        icon="🏠"
-    )
-    st.page_link(
-        "../pages/4_Model_Performance.py",
-        label="Model Performance",
-        icon="🎯"
-    )
-
-
-# --------------------------------------------------
-# Sidebar Footer
-# --------------------------------------------------
-
-with st.sidebar:
+    st.caption("Historical sales  ·  USD")
     st.divider()
-    st.caption("House Price Prediction Project")
-
-# --------------------------------------------------
-# Run Selected Page
-# --------------------------------------------------
-
-pg.run()
+    for item in pages:
+        st.page_link(item)
+    st.divider()
+    st.caption("FROZEN MODEL")
+    st.markdown("**Random Forest**  \n22 inputs · Tax & insurance")
+    st.caption("Yanhui Gao")
+page.run()

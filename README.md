@@ -1,141 +1,84 @@
-# Real Estate Analytics & House Price Prediction
+![House price prediction](assets/project-banner.png)
 
-An end-to-end analytics and machine learning workflow for understanding residential property prices and estimating transaction values. The solution combines exploratory data analysis, feature engineering, comparative regression modeling, and an interactive Streamlit application, with a modular Python pipeline and Docker deployment.
+# House Price Prediction
 
-**Tech stack:** Python · pandas · NumPy · scikit-learn · Plotly · Streamlit · Jupyter Notebook · Docker
+[Start with the notebooks](notebooks/README.md) · [Model comparison](#model-comparison) · [Explore the four screens](docs/streamlit_walkthrough.md) · [Run locally or in Docker](docs/deployment_guide.md)
 
-## Overview
+How closely can a buyer estimate a sale price from information available at listing time? This project follows 1,883 historical sales from raw data to an interactive estimate in US dollars. It assumes buyers know the monthly property tax and can obtain a comparable insurance quote before making an offer.
 
-Property prices reflect a combination of building characteristics, transaction history, local amenities, and neighborhood demographics. This project analyzes these relationships and evaluates four regression approaches to estimate residential sale prices in USD. The resulting dashboard supports interactive data exploration, individual price estimates, and model diagnostics.
+**Random Forest** had the lowest mean absolute error in all three forward windows. Its average absolute error on 280 test sales was **$76,732**. The model tended to overprice inexpensive homes and underprice expensive ones, a pattern worth checking before trusting an individual estimate.
 
-**Core capabilities**
-- **Data analysis:** Dataset profiling, descriptive statistics, interactive filtering, price distributions, and feature-level comparisons.
-- **Data preparation:** Duplicate handling, missing-value treatment, category normalization, outlier filtering, and engineered predictors.
-- **Model comparison:** Linear Regression, Decision Tree, Random Forest, and Neural Network (MLP).
-- **Model evaluation:** Train/validation/test split, MAE, MSE, RMSE, R², and residual diagnostics.
-- **Application delivery:** Reusable object-oriented Python modules, a four-page Streamlit dashboard, and Docker-based execution.
+## Key features
 
-## Analytics & Modeling Workflow
+- Follow the same five steps in [Jupyter or Python](notebooks/README.md), from data checks to error analysis.
+- Compare four regressors with two simple benchmarks on identical splits. Inspect the neural network’s training curve and see where it starts to overfit.
+- Change one of 22 fields in Streamlit and trace the estimate through the fitted trees. The app loads a complete scikit-learn pipeline saved with Joblib.
 
-### Data preparation and feature engineering
+## Machine learning workflow
 
-The `DataProcessor` pipeline cleans the source real-estate records, standardizes selected categorical values, filters extreme lot sizes, and creates model-ready features. Derived predictors include **property age**, a **property-characteristics indicator**, and a **transaction-period indicator**. Categorical property attributes are one-hot encoded.
+![Read, clean, split, select inputs, fit, validate, compare and select the forest](assets/charts/selection-workflow.png)
 
-Predictors cover property characteristics (such as floor area, bedrooms, bathrooms, and lot size), transaction attributes, nearby amenities, and neighborhood demographics. The prediction target is **`price`** (USD).
+One unusually large lot and 19 impossible construction dates leave 1,863 usable sales. A fixed random split assigns 1,304 to development, 279 to validation and 280 to testing. Only the development records guide model selection.
 
-### Model development and evaluation
+The model receives 19 numeric fields and three categorical fields. One-hot encoding turns the three categories into 15 indicators, yielding **34 model columns**. Sale year sets the time windows and helps check dates. It stays outside the fitted predictors. [See how the inputs are prepared](docs/feature_engineering.md).
 
-Data is divided into **70% training, 15% validation, and 15% testing** using a fixed random seed (`1234`). Four regression models are trained and compared:
+### Five-fold cross-validation
 
-| Model | Purpose |
-| --- | --- |
-| Linear Regression | Interpretable baseline |
-| Decision Tree Regressor | Captures nonlinear decision rules |
-| Random Forest Regressor | Ensemble model selected for application predictions |
-| Neural Network (MLP Regressor) | Nonlinear neural-network benchmark |
+We shuffle the development sales into five groups. Each group takes one turn as the evaluation sample while the remaining four train the model, and we average the five errors.
 
-The MLP uses standardized inputs. Models are compared using **MAE, MSE, RMSE, and R²** on training and validation data. The selected **Random Forest** model and its feature schema are saved for inference; the application also provides held-out test-set diagnostics.
+**Why use five folds?** Every home gets a turn as an unseen example, reducing the influence of a single lucky split.
 
-**Recorded validation MAE (Random Forest): approximately $71,379.** This is above the project's $70,000 MAE objective. It is a validation result, not a claim about test-set performance. Current results can be reproduced by running the training pipeline with the same input data.
+### Forward time windows
 
-## Interactive Dashboard
+We train on earlier years and predict sales in 2007–09, 2010–12 and 2013–16 in turn. The training history grows at each step, and each of the 719 later sales contributes equally to the combined error.
 
-The Streamlit application provides four complementary views:
+**Why use time windows?** They show how well a model trained on past sales handles a later market without learning from future transactions.
 
-| Page | What it shows |
-| --- | --- |
-| **Data Overview** | Dataset size, price summaries, sample records, descriptive statistics, and missing-value checks |
-| **Data Exploration** | Interactive property-type and price filters, price distributions, category comparisons, and feature-versus-price plots |
-| **Price Prediction** | User-defined property and neighborhood inputs with a Random Forest price estimate |
-| **Model Performance** | Test-set MAE, RMSE, R², actual-versus-predicted values, and residual analysis |
+## Model comparison
 
-### Data Exploration
+MAE is the average absolute miss in dollars. RMSE gives extra weight to large misses. Higher R² means the model explains more of the observed variation within that sample.
 
-![Interactive data exploration dashboard](assets/screenshots/data-exploration.png)
+| Model | 5-fold MAE | Forward MAE | Validation MAE | Validation RMSE | Validation R² |
+|---|---:|---:|---:|---:|---:|
+| Random Forest | $82,592 | $70,677 | $71,407 | $94,747 | 0.569 |
+| Decision Tree | $84,914 | $76,447 | $71,076 | $96,368 | 0.554 |
+| Neural Network | $86,023 | $76,643 | $75,623 | $100,120 | 0.519 |
+| Linear Regression | $95,462 | $84,980 | $86,781 | $109,991 | 0.419 |
 
-### Price Prediction
+**Why Random Forest?** We ranked candidates by forward MAE and used five-fold MAE to break ties. The forest led on both measures. The decision tree had a $330 advantage in validation MAE, while the forest had lower validation RMSE. We kept the forest because the selection rule emphasizes performance across years.
 
-![House price prediction dashboard](assets/screenshots/price-prediction.png)
+![Model performance across folds and time windows](assets/charts/House_22_Results.png)
 
-### Model Performance
+[Training and tuning](docs/model_training.md) · [Four model findings and neural learning curves](docs/model_findings.md) · [Full results including benchmarks](reports/comparison.csv)
 
-![Model performance dashboard](assets/screenshots/model-performance.png)
+## How large are the errors?
 
-> Screenshot paths assume the PNG files use the names above in `assets/screenshots/`. Update the links if your saved filenames differ.
+| Test predictor | MAE | RMSE | R² |
+|---|---:|---:|---:|
+| Random Forest | $76,732 | $102,742 | 0.519 |
+| Development median | $123,085 | $150,037 | −0.026 |
+| Development mean | $126,643 | $148,430 | −0.004 |
 
-## Repository Structure
+Half the forest estimates missed by about $57,581 or less. Of 44 homes sold for at least $600,000, 43 were underestimated. [Read the error analysis](docs/evaluation_guide.md) before using the prediction screen.
 
-```text
-house-price-prediction-ml-pipeline/
-├── app/
-│   └── dashboard.py
-├── pages/
-│   ├── 1_Data_Overview.py
-│   ├── 2_Data_Exploration.py
-│   ├── 3_Price_Prediction.py
-│   └── 4_Model_Performance.py
-├── src/
-│   ├── data_processor.py
-│   ├── model_trainer.py
-│   └── predictor.py
-├── notebooks/
-│   ├── 1. data_processor.ipynb
-│   ├── 2. model_trainer.ipynb
-│   └── 3. predictor.ipynb
-├── data/
-│   ├── raw/
-│   └── processed/
-├── models/
-├── assets/screenshots/
-├── Dockerfile
-├── requirements.txt
-└── README.md
-```
+The historical test split has been examined before. A fresh sample with verified listing dates and cost quotes would be needed to estimate present-day accuracy.
 
-The [data processing](notebooks/1.%20data_processor.ipynb), [model training](notebooks/2.%20model_trainer.ipynb), and [prediction](notebooks/3.%20predictor.ipynb) notebooks document the analytical workflow. The corresponding `src/` modules provide a repeatable, object-oriented implementation.
+## Try a prediction
 
-## Run Locally
-
-From the repository root, create a Python environment and install dependencies:
+From the project root in a Python 3.12 virtual environment, run
 
 ```bash
-python -m venv .venv
 python -m pip install -r requirements.txt
+python -m streamlit run app/dashboard.py
 ```
 
-Activate the environment before installing packages or running the commands (`.venv\Scripts\Activate.ps1` on Windows PowerShell; `source .venv/bin/activate` on macOS/Linux).
+Choose the typical single-family home and request an estimate. The saved model returns **$429,148**. Open the explanation to see how individual fields contribute to the total.
 
-Run the processing, training, and prediction stages in order:
+![An example prediction in Streamlit](assets/screenshots/price-prediction.png)
 
-```bash
-python src/data_processor.py
-python src/model_trainer.py
-python src/predictor.py
-```
+## Data sources
 
-The pipeline expects `data/raw/real_estate.csv` and produces the cleaned dataset, serialized Random Forest model, feature-column schema, and saved validation/test splits.
+- [Project CSV](data/raw/real_estate.csv) · [House Price Prediction Algorithm — Data Dictionary](data/real-estate-data-dictionary.pdf). The supplied dictionary defines the target in USD, both cost fields as monthly amounts and area in square feet.
+- [Related teaching example](https://ichi.nghiatu.com/fr/predire-les-prix-des-maisons-avec-l-apprentissage-automatique-6272629558814). This walkthrough credits Elite Data Science and describes 1,883 properties. The original publisher of the supplied 24-column CSV remains unverified.
 
-Launch the dashboard:
-
-```bash
-streamlit run app/dashboard.py
-```
-
-Open **http://localhost:8501**.
-
-## Docker Deployment
-
-Build and run the application from the repository root:
-
-```bash
-docker build -t house-price-prediction .
-docker run --rm -p 8501:8501 house-price-prediction
-```
-
-Open **http://localhost:8501**. The Docker build requires the application dependencies and runtime data/model artifacts to be available. The image itself is not committed to the repository.
-
-## Considerations & Next Steps
-
-The dataset's coverage and size constrain generalization to other locations and market conditions. Potential improvements include further feature engineering, hyperparameter optimization, model explainability, and prediction intervals. Model quality should be assessed on untouched test data before use in decision-making.
-
-*Predictions are illustrative estimates, not property appraisals.*
+[Field definitions](docs/data_dictionary.md) · [Data files and assumptions](data/README.md)

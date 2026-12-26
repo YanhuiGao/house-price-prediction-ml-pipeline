@@ -1,0 +1,4 @@
+example,property_tax,insurance,beds,baths,sqft,lot_size,basement,restaurants,groceries,nightlife,cafes,shopping,entertainment,sports,median_age,married,college_grad,num_schools,exterior_walls,roof,property_type,year_built
+Apartment / Condo / Townhouse,311,94,3,2,1374,1528,1.0,81,7,7,6,42,5,14,33,62,51,3,Brick,Composition Shingle,Apartment / Condo / Townhouse,1994
+Typical single-family home,442,135,4,3,2600,11325,1.0,6,1,0,0,4,0,0,37,87,64,2,Siding (Alum/Vinyl),Composition Shingle,Single-Family,1980
+Larger single-family home,668,172,5,4,5107,13939,1.0,1,0,0,0,2,0,1,30,94,84,3,Missing,Composition Shingle,Single-Family,2000
